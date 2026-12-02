@@ -724,7 +724,10 @@ OUR_TMP_FILES = ['eyepiece.lock', 'eyepiece.log', 'eyepiece_fb.log', 'fb_shared'
                  'natartos.log', 'natartos_inject.log', 'natartos_restart', 'screencap.bin', 'screencap.log',
                  'natartos_watchdog.pid', 'natartos_watchdog.log', 'natartos_watchdog.state',
                  'natartos_watchdog.restore', 'natartos_watchdog.stop', 'natartos_watchdog.alive',
-                 'natartos_watchdog.sh']
+                 'natartos_watchdog.sh', 'eyepiece-launcher.log']
+# The experimental Mac launcher keeps unique session/cancellation records inside
+# this one owned directory; uninstall never expands patterns in the shared tmp folder.
+LAUNCHER_TMP_DIR = TMP + '/natartos_sgl'
 # Dead-man watchdog (lane t1-d): goggles-mods/dist/natartos_watchdog.sh, started detached by deploy.
 WD_REMOTE = TMP + '/natartos_watchdog.sh'
 WD_STATE = TMP + '/natartos_watchdog.state'
@@ -1098,7 +1101,8 @@ def uninstall(adb, log=print):
     sums = verify_dist(['natartos_watchdog.sh'])
     model_gate(adb)
     vendor_gate(adb, 0, log=log)
-    if OUR_DIRS[0] != '/vendor/natartos':       # the rm below is literal; refuse if the constant drifted
+    if OUR_DIRS[0] != '/vendor/natartos' or LAUNCHER_TMP_DIR != '/data/local/tmp/natartos_sgl':
+        # The recursive removals below are literal; refuse if their constants drifted.
         raise VendorRefused('internal check failed: unexpected receiver folder; nothing was removed')
     wd_files = [n for n in OUR_TMP_FILES if n.startswith('natartos_watchdog.')]
     take_guard(adb, sums['natartos_watchdog.sh'], log=log)
@@ -1111,6 +1115,7 @@ def uninstall(adb, log=print):
         adb.shell('mount -o remount,rw /vendor')
         try:
             adb.shell('rm -rf /vendor/natartos')
+            adb.shell('rm -rf /data/local/tmp/natartos_sgl')
             adb.shell(f'cd {TMP} && rm -f {" ".join(n for n in OUR_TMP_FILES if n not in wd_files)}')
             adb.shell('sync')
         finally:
@@ -1127,7 +1132,8 @@ def uninstall(adb, log=print):
         _recovery(log, None, 'The receiver stop did not finish and no watchdog runs on the goggles any more.')
         raise UninstallFailed('the receiver stop did not finish; the goggles need a power cycle')
     adb.shell(f'cd {TMP} && rm -f {" ".join(wd_files)}')
-    left = adb.shell('ls -d /vendor/natartos ' + ' '.join(f'{TMP}/{n}' for n in [*OUR_TMP_FILES, INJECT_PID[len(TMP) + 1:]])
+    left = adb.shell('ls -d /vendor/natartos ' + LAUNCHER_TMP_DIR + ' ' +
+                    ' '.join(f'{TMP}/{n}' for n in [*OUR_TMP_FILES, INJECT_PID[len(TMP) + 1:]])
                      + ' 2>/dev/null')
     left = [w for w in left.split() if w.startswith(('/vendor/natartos', TMP))]
     if left:

@@ -30,7 +30,9 @@ def test_keep_awake_holds_display_and_system_and_releases():
     assert k.calls[-1] == 0x80000000
 
 
-def test_fallback_note_says_why():
+def test_fallback_note_says_why(monkeypatch):
+    # Exercise Windows fallback order even when this suite runs on a Mac.
+    monkeypatch.setattr(ep_pc, 'CAPTURES', ['ddagrab', 'gdigrab'])
     note = ep_pc.fallback_note('gdigrab', 'h264_nvenc', {'ddagrab': PERM})
     assert 'Using gdigrab instead of ddagrab' in note
     assert 'screen was probably off' in note
@@ -38,6 +40,7 @@ def test_fallback_note_says_why():
 
 
 def test_failed_ddagrab_is_probed_again_and_taken_back(monkeypatch):
+    monkeypatch.setattr(ep_pc, 'CAPTURES', ['ddagrab', 'gdigrab'])
     monkeypatch.setattr(ep_pc, 'REPROBE_S', 0.05)
     monkeypatch.setattr(ep_pc, 'find_ffmpeg', lambda p: 'ffmpeg')
     monkeypatch.setattr(ep_pc, '_adapter_names', lambda: [])

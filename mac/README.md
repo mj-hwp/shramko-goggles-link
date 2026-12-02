@@ -38,6 +38,9 @@ System Settings → Privacy & Security → Screen Recording → enable Terminal 
 
 ## Use it
 
+For opt-in ScreenCaptureKit capture and the experimental prepared-receiver service
+entrypoint, see [native capture setup and test limits](../mosaic/docs/macos-native-capture.md).
+
 1. Plug the goggles into the Mac, **then power them on**.
 2. Double-click **`mac/Goggles.app`**. On first launch macOS blocks unsigned apps —
    right-click the app → **Open** → **Open** (just once).

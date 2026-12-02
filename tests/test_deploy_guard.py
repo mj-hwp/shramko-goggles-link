@@ -316,21 +316,27 @@ TMP_RM_NOT_WD = 'cd /data/local/tmp && rm -f ' + ' '.join(n for n in dg.OUR_TMP_
 TMP_RM_WD = 'cd /data/local/tmp && rm -f ' + ' '.join(n for n in dg.OUR_TMP_FILES if n.startswith('natartos_watchdog.'))
 PID_RM = ('P=$(cat /data/local/tmp/natartos_inject.pid 2>/dev/null); [ -n "$P" ] && kill -0 "$P" '
           '2>/dev/null || rm -f /data/local/tmp/natartos_inject.pid')
-LS_LEFT = ('ls -d /vendor/natartos ' + ' '.join(f'/data/local/tmp/{n}' for n in dg.OUR_TMP_FILES)
+LS_LEFT = ('ls -d /vendor/natartos /data/local/tmp/natartos_sgl ' + ' '.join(f'/data/local/tmp/{n}' for n in dg.OUR_TMP_FILES)
            + ' /data/local/tmp/natartos_inject.pid 2>/dev/null')
 
 
-def uninstall_adb(rm_works=True, **kw):
+def uninstall_adb(rm_works=True, tmp_rm_works=True, **kw):
     """vendor_adb plus a model of our files: `rm -rf /vendor/natartos` removes them (if rm_works)."""
     adb = vendor_adb(**kw)
-    state = {'there': True}
+    state = {'there': True, 'tmp_there': True}
 
     def rm(m):
         state['there'] = not rm_works
         return ''
 
+    def rm_tmp(m):
+        state['tmp_there'] = not tmp_rm_works
+        return ''
+
     adb.handlers[:0] = [(r'^rm -rf /vendor/natartos$', rm),
-                        (r'^ls -d ', lambda m: '/vendor/natartos\n' if state['there'] else ''),
+                        (r'^rm -rf /data/local/tmp/natartos_sgl$', rm_tmp),
+                        (r'^ls -d ', lambda m: ('/vendor/natartos\n' if state['there'] else '') +
+                         ('/data/local/tmp/natartos_sgl\n' if state['tmp_there'] else '')),
                         (r'^ls /data/local/tmp/fb_stop', lambda m: '')]
     return adb
 
@@ -371,7 +377,8 @@ def test_uninstall_exact_command_list(monkeypatch):
         'busybox pkill -9 eyepiece_bridge 2>/dev/null',
         dg.UI_STATE, 'rm -f /data/local/tmp/natartos_inject.pid',       # stock dji_glasses already runs
         'mount -o remount,rw /vendor',
-        'rm -rf /vendor/natartos',                                      # literal path, the only rm -rf
+        'rm -rf /vendor/natartos',                                      # literal owned paths only
+        'rm -rf /data/local/tmp/natartos_sgl',
         TMP_RM_NOT_WD, 'sync',                                          # the watchdog's files stay meanwhile
         'mount -o remount,ro /vendor', 'mount',                         # ro and its check
         'getprop ro.product.device',                                    # stop_receiver: the watchdog finishes
@@ -391,6 +398,7 @@ def test_uninstall_exact_command_list(monkeypatch):
 def test_uninstall_tmp_list_is_literal_and_ours():
     assert all('/' not in n and '*' not in n and n for n in dg.OUR_TMP_FILES)
     assert 'natartos_inject.pid' not in dg.OUR_TMP_FILES   # removed only when its loop is gone
+    assert dg.LAUNCHER_TMP_DIR == '/data/local/tmp/natartos_sgl'
 
 
 def test_uninstall_tmp_list_covers_the_tmp_files_our_scripts_write():
@@ -424,6 +432,23 @@ def test_uninstall_reports_leftovers_and_still_makes_vendor_ro(monkeypatch):
     assert isinstance(err, dg.UninstallFailed) and '/vendor/natartos' in str(err)
     assert adb.calls.index('mount -o remount,ro /vendor') < adb.calls.index(LS_LEFT) == len(adb.calls) - 1
     assert 'UNINSTALL-DONE-TEXT' not in lines
+
+
+def test_uninstall_reports_launcher_directory_leftover(monkeypatch):
+    adb = uninstall_adb(tmp_rm_works=False)
+    err, lines = run_uninstall(adb, monkeypatch)
+    assert isinstance(err, dg.UninstallFailed) and dg.LAUNCHER_TMP_DIR in str(err)
+    assert adb.calls.index('mount -o remount,ro /vendor') < adb.calls.index(LS_LEFT)
+    assert 'UNINSTALL-DONE-TEXT' not in lines
+
+
+def test_uninstall_refuses_changed_launcher_directory(monkeypatch):
+    adb = uninstall_adb()
+    monkeypatch.setattr(dg, 'LAUNCHER_TMP_DIR', '/data/local/tmp')
+    err, _lines = run_uninstall(adb, monkeypatch)
+    assert isinstance(err, dg.VendorRefused)
+    assert not any('rm -rf' in command for command in adb.calls)
+    assert not remounts(adb)
 
 
 def test_uninstall_restores_enforcing_it_wrote_after_ro(monkeypatch):
